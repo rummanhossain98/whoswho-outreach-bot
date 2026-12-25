@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { OutreachRecord } from "@/lib/history";
 
 interface DashboardProps {
@@ -9,34 +9,20 @@ interface DashboardProps {
 }
 
 const DEFAULT_TEMPLATE =
-  "Hello {name}, thank you for applying for the {position} position at Whoswho. We would like to connect with you regarding the next step. Please let us know a good time to talk!";
+  "Hello {name}, thank you for applying for the {position} position at WHOSWHO. We would like to connect with you regarding the next step. Please let us know a good time to talk!";
 
 export default function Dashboard({ records, onClear }: DashboardProps) {
   const [waTemplate, setWaTemplate] = useState(DEFAULT_TEMPLATE);
   const [search, setSearch] = useState("");
-  const [dhakaTime, setDhakaTime] = useState("--:--:--");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const updateClock = () => {
-      const now = new Date().toLocaleTimeString("en-GB", {
-        timeZone: "Asia/Dhaka",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      });
-      setDhakaTime(now);
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const metrics = useMemo(() => {
     const totalContacted = records.length;
     const totalReached = records.filter((r) => r.reached).length;
     const totalCalled = records.filter((r) => r.called).length;
-    const waSent = records.filter((r) => r.status.includes("WA: sent")).length;
+    const waSent = records.filter(
+      (r) => r.status.includes("WA: sent") || r.status.includes("WA: opened")
+    ).length;
     const emailSent = records.filter((r) => r.status.includes("Email: sent")).length;
     const reachRate = totalContacted > 0 ? Math.round((totalReached / totalContacted) * 100) : 0;
 
@@ -50,7 +36,7 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
       acc[pos].total += 1;
       if (rec.reached) acc[pos].reached += 1;
       if (rec.called) acc[pos].called += 1;
-      if (rec.status.includes("WA: sent")) acc[pos].wa += 1;
+      if (rec.status.includes("WA: sent") || rec.status.includes("WA: opened")) acc[pos].wa += 1;
       if (rec.status.includes("Email: sent")) acc[pos].email += 1;
       return acc;
     }, {});
@@ -92,108 +78,148 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
       setCopiedId(record.id);
       setTimeout(() => setCopiedId((prev) => (prev === record.id ? null : prev)), 1800);
     } catch {
-      // Fallback ignored if clipboard permission is blocked
+      // Clipboard blocked
     }
   }
 
   return (
-    <div className="space-y-5">
-      {/* Top Utility & Identity Bento Header */}
-      <header className="bento-card sticky top-3 z-20 flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 backdrop-blur">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white">
-            W
-          </span>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold tracking-tight text-slate-900">
-                WHOSWHO Outreach Console
-              </span>
-              <span className="bento-pill border-emerald-200 bg-emerald-50 text-emerald-700">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Live Ops
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">HR Operations · Banani &amp; South Banasree, Dhaka</p>
-          </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* Top Action Row */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 10,
+        }}
+      >
+        <div>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#0f172a" }}>
+            Recruitment Outreach Overview
+          </h2>
+          <p style={{ margin: "2px 0 0", fontSize: 12, color: "#64748b" }}>
+            Analytics across uploaded campaigns and WhatsApp Web launches
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={onClear}
+          disabled={records.length === 0}
+          style={records.length === 0 ? disabledBtnStyle : secondaryBtnStyle}
+        >
+          Clear History
+        </button>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="bento-pill font-mono text-slate-700">Dhaka (BST): {dhakaTime}</span>
-          <button
-            type="button"
-            onClick={onClear}
-            disabled={records.length === 0}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Clear History
-          </button>
-        </div>
-      </header>
-
-      {/* Bento KPI Grid */}
-      <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-        <StatTile label="Total Contacted" value={metrics.totalContacted} hint="Uploaded pipeline" />
+      {/* KPI Bento Grid */}
+      <section
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+          gap: 12,
+        }}
+      >
+        <StatTile label="Total Contacted" value={metrics.totalContacted} hint="Uploaded pipeline" color="#0f172a" />
         <StatTile
-          label="Reached (Sent OK)"
+          label="Reached (OK)"
           value={metrics.totalReached}
           hint={`${metrics.reachRate}% reach rate`}
-          accent="emerald"
+          color="#047857"
         />
-        <StatTile label="Candidates Called" value={metrics.totalCalled} hint="Voice follow-ups" />
-        <StatTile label="WhatsApp Logged" value={metrics.waSent} hint="API confirmations" accent="wa" />
-        <StatTile label="Email Sent" value={metrics.emailSent} hint="Microsoft Graph" accent="indigo" />
+        <StatTile label="Candidates Called" value={metrics.totalCalled} hint="Voice follow-ups" color="#0f172a" />
+        <StatTile label="WhatsApp Logged" value={metrics.waSent} hint="API & Web opens" color="#15803d" />
+        <StatTile label="Email Sent" value={metrics.emailSent} hint="Microsoft Graph" color="#4338ca" />
       </section>
 
-      {/* Bento Composer + Role Breakdown */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="bento-card p-5 lg:col-span-7">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* Template Composer + Role Breakdown */}
+      <section
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gap: 16,
+        }}
+      >
+        <div style={{ ...cardStyle, padding: 20 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              marginBottom: 10,
+            }}
+          >
             <div>
-              <h2 className="text-base font-bold text-slate-900">WhatsApp Web Quick-Queue</h2>
-              <p className="text-xs text-slate-500">
-                Uses <code className="rounded bg-slate-100 px-1.5 py-0.5">{"{name}"}</code> and{" "}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5">{"{position}"}</code> to pre-fill{" "}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5">wa.me</code> chats.
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#0f172a" }}>
+                WhatsApp Web Quick-Queue
+              </h3>
+              <p style={{ margin: "2px 0 0", fontSize: 12, color: "#64748b" }}>
+                Uses <code>{"{name}"}</code> and <code>{"{position}"}</code> to pre-fill{" "}
+                <code>wa.me</code> chats.
               </p>
             </div>
-            <span className="bento-pill border-emerald-200 bg-emerald-50 text-emerald-700">
-              No Meta API Required
-            </span>
+            <span style={greenPillStyle}>No Meta API Required</span>
           </div>
           <textarea
-            rows={3}
+            rows={4}
             value={waTemplate}
             onChange={(e) => setWaTemplate(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:bg-white"
+            style={{
+              width: "100%",
+              padding: "10px 12px",
+              borderRadius: 10,
+              border: "1px solid #cbd5e1",
+              background: "#f8fafc",
+              color: "#0f172a",
+              fontSize: 13,
+              fontFamily: "inherit",
+              resize: "vertical",
+              outline: "none",
+            }}
           />
         </div>
 
-        <div className="bento-card p-5 lg:col-span-5">
-          <h2 className="text-base font-bold text-slate-900">Pipeline by Position</h2>
-          <p className="mb-3 text-xs text-slate-500">Role-level outreach breakdown</p>
+        <div style={{ ...cardStyle, padding: 20 }}>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#0f172a" }}>
+            Pipeline by Position
+          </h3>
+          <p style={{ margin: "2px 0 12px", fontSize: 12, color: "#64748b" }}>
+            Role-level outreach breakdown
+          </p>
           {metrics.positionRows.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+            <div
+              style={{
+                borderRadius: 12,
+                border: "1px dashed #cbd5e1",
+                background: "#f8fafc",
+                padding: 24,
+                textAlign: "center",
+                fontSize: 12,
+                color: "#64748b",
+              }}
+            >
               No outreach records yet. Upload a candidate sheet to populate metrics.
             </div>
           ) : (
-            <div className="max-h-56 overflow-auto rounded-xl border border-slate-200">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">Position</th>
-                    <th className="px-2 py-2 font-semibold">Total</th>
-                    <th className="px-2 py-2 font-semibold">Reached</th>
-                    <th className="px-2 py-2 font-semibold">Email</th>
+            <div style={{ maxHeight: 220, overflow: "auto", border: "1px solid #e2e8f0", borderRadius: 12 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc", color: "#475569" }}>
+                    <th style={thStyle}>Position</th>
+                    <th style={thStyle}>Total</th>
+                    <th style={thStyle}>Reached</th>
+                    <th style={thStyle}>Email</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {metrics.positionRows.map(([position, stats]) => (
-                    <tr key={position} className="hover:bg-slate-50/70">
-                      <td className="px-3 py-2 font-semibold text-slate-900">{position}</td>
-                      <td className="px-2 py-2 text-slate-700">{stats.total}</td>
-                      <td className="px-2 py-2 text-emerald-700 font-medium">{stats.reached}</td>
-                      <td className="px-2 py-2 text-indigo-700 font-medium">{stats.email}</td>
+                    <tr key={position} style={{ borderTop: "1px solid #f1f5f9" }}>
+                      <td style={{ ...tdStyle, fontWeight: 600, color: "#0f172a" }}>{position}</td>
+                      <td style={tdStyle}>{stats.total}</td>
+                      <td style={{ ...tdStyle, color: "#047857", fontWeight: 600 }}>{stats.reached}</td>
+                      <td style={{ ...tdStyle, color: "#4338ca", fontWeight: 600 }}>{stats.email}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -203,12 +229,23 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
         </div>
       </section>
 
-      {/* Candidate Outreach Log Card */}
-      <section className="bento-card p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      {/* Candidate Log Table */}
+      <section style={{ ...cardStyle, padding: 20 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+            marginBottom: 14,
+          }}
+        >
           <div>
-            <h2 className="text-base font-bold text-slate-900">Recent Candidate Log</h2>
-            <p className="text-xs text-slate-500">
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#0f172a" }}>
+              Recent Candidate Log
+            </h3>
+            <p style={{ margin: "2px 0 0", fontSize: 12, color: "#64748b" }}>
               Showing up to 50 most recent candidates with 1-click WhatsApp Web launch.
             </p>
           </div>
@@ -217,27 +254,37 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, role, phone, or status..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-800 outline-none transition focus:border-indigo-500 focus:bg-white sm:w-72"
+            style={{
+              width: "100%",
+              maxWidth: 280,
+              padding: "8px 12px",
+              borderRadius: 10,
+              border: "1px solid #cbd5e1",
+              background: "#f8fafc",
+              color: "#0f172a",
+              fontSize: 12,
+              outline: "none",
+            }}
           />
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full min-w-[760px] border-collapse text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-3.5 py-2.5 font-semibold">Candidate</th>
-                <th className="px-3.5 py-2.5 font-semibold">Position</th>
-                <th className="px-3.5 py-2.5 font-semibold">Phone</th>
-                <th className="px-3.5 py-2.5 font-semibold">WhatsApp Web</th>
-                <th className="px-3.5 py-2.5 font-semibold">Called</th>
-                <th className="px-3.5 py-2.5 font-semibold">Status</th>
-                <th className="px-3.5 py-2.5 font-semibold">Updated</th>
+        <div style={{ overflowX: "auto", border: "1px solid #e2e8f0", borderRadius: 12 }}>
+          <table style={{ width: "100%", minWidth: 760, borderCollapse: "collapse", fontSize: 12, textAlign: "left" }}>
+            <thead>
+              <tr style={{ background: "#f8fafc", color: "#475569" }}>
+                <th style={thStyle}>Candidate</th>
+                <th style={thStyle}>Position</th>
+                <th style={thStyle}>Phone</th>
+                <th style={thStyle}>WhatsApp Web</th>
+                <th style={thStyle}>Called</th>
+                <th style={thStyle}>Status</th>
+                <th style={thStyle}>Updated</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} style={{ padding: 28, textAlign: "center", color: "#64748b" }}>
                     No matching candidate records.
                   </td>
                 </tr>
@@ -245,60 +292,70 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
                 filteredRecords.map((r) => {
                   const waLink = buildWhatsAppLink(r);
                   const isFailed = r.status.toLowerCase().includes("failed");
-                  const isSent = r.status.toLowerCase().includes("sent");
+                  const isOk =
+                    r.status.toLowerCase().includes("sent") ||
+                    r.status.toLowerCase().includes("opened");
                   return (
-                    <tr key={r.id} className="transition hover:bg-slate-50/80">
-                      <td className="px-3.5 py-2.5 font-semibold text-slate-900">{r.name}</td>
-                      <td className="px-3.5 py-2.5 text-slate-700">{r.position || "-"}</td>
-                      <td className="px-3.5 py-2.5 font-mono text-slate-600">{r.phoneE164 || "-"}</td>
-                      <td className="px-3.5 py-2.5">
+                    <tr key={r.id} style={{ borderTop: "1px solid #f1f5f9" }}>
+                      <td style={{ ...tdStyle, fontWeight: 600, color: "#0f172a" }}>{r.name}</td>
+                      <td style={tdStyle}>{r.position || "-"}</td>
+                      <td style={{ ...tdStyle, fontFamily: "monospace", color: "#475569" }}>
+                        {r.phoneE164 || "-"}
+                      </td>
+                      <td style={tdStyle}>
                         {waLink ? (
-                          <div className="flex items-center gap-1.5">
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <a
                               href={waLink}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:brightness-95"
+                              style={waBtnStyle}
                             >
                               Open WhatsApp
                             </a>
                             <button
                               type="button"
                               onClick={() => handleCopyMessage(r)}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                              style={copyBtnStyle}
                             >
                               {copiedId === r.id ? "Copied" : "Copy"}
                             </button>
                           </div>
                         ) : (
-                          <span className="text-slate-400">No phone</span>
+                          <span style={{ color: "#94a3b8" }}>No phone</span>
                         )}
                       </td>
-                      <td className="px-3.5 py-2.5">
+                      <td style={tdStyle}>
                         <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                            r.called
-                              ? "bg-indigo-50 text-indigo-700"
-                              : "bg-slate-100 text-slate-600"
-                          }`}
+                          style={{
+                            display: "inline-block",
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            background: r.called ? "#eef2ff" : "#f1f5f9",
+                            color: r.called ? "#4338ca" : "#475569",
+                          }}
                         >
                           {r.called ? "Yes" : "No"}
                         </span>
                       </td>
-                      <td className="px-3.5 py-2.5">
+                      <td style={tdStyle}>
                         <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            isFailed
-                              ? "bg-rose-50 text-rose-700"
-                              : isSent
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-slate-100 text-slate-700"
-                          }`}
+                          style={{
+                            display: "inline-block",
+                            padding: "3px 9px",
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            background: isFailed ? "#fef2f2" : isOk ? "#ecfdf5" : "#f1f5f9",
+                            color: isFailed ? "#b91c1c" : isOk ? "#047857" : "#475569",
+                          }}
                         >
                           {r.status}
                         </span>
                       </td>
-                      <td className="px-3.5 py-2.5 text-slate-500">
+                      <td style={{ ...tdStyle, color: "#64748b" }}>
                         {new Date(r.timestamp).toLocaleString()}
                       </td>
                     </tr>
@@ -317,29 +374,34 @@ function StatTile({
   label,
   value,
   hint,
-  accent = "slate",
+  color,
 }: {
   label: string;
   value: number;
   hint: string;
-  accent?: "slate" | "emerald" | "wa" | "indigo";
+  color: string;
 }) {
-  const accentMap = {
-    slate: "text-slate-900",
-    emerald: "text-emerald-700",
-    wa: "text-green-700",
-    indigo: "text-indigo-700",
-  };
-
   return (
-    <div className="bento-card p-4">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+    <div style={{ ...cardStyle, padding: 16 }}>
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 700,
+          textTransform: "uppercase",
+          letterSpacing: "0.04em",
+          color: "#64748b",
+        }}
+      >
         {label}
       </div>
-      <div className={`mt-1.5 text-2xl font-extrabold tracking-tight ${accentMap[accent]}`}>
-        {value}
-      </div>
-      <div className="mt-1 text-[11px] text-slate-500">{hint}</div>
+      <div style={{ marginTop: 6, fontSize: 26, fontWeight: 800, color }}>{value}</div>
+      <div style={{ marginTop: 2, fontSize: 11, color: "#64748b" }}>{hint}</div>
     </div>
   );
 }
+
+const cardStyle: React.CSSProperties = {
+  background: "#ffffff",
+  border: "1px solid #e2e8f0",
+  borderRadius: 18,
+  boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42
