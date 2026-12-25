@@ -289,4 +289,37 @@ function KpiCard({
     emerald: {
       bg: "linear-gradient(135deg, rgba(16,185,129,0.15), rgba(52,211,153,0.07))",
       border: "rgba(16,185,129,0.3)",
-      text: "#047857",
+      text: "#047857",},
+    sky: {
+      bg: "linear-gradient(135deg, rgba(14,165,233,0.15), rgba(99,102,241,0.07))",
+      border: "rgba(14,165,233,0.3)",
+      text: "#0369a1",
+    },
+  }[accent];
+
+  return (
+    <div
+      style={{
+        background: palettes.bg,
+        border: `1px solid ${palettes.border}`,
+        borderRadius: 12,
+        padding: 14,
+      }}
+    >
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          color: palettes.text,
+          textTransform: "uppercase",
+          letterSpacing: "0.04em",
+        }}
+      >
+        {label}
+      </div>
+      <div style={{ fontSize: 24, fontWeight: 800, marginTop: 4, color: "#0f172a" }}>
+        {value}
+      </div>
+    </div>
+  );
+}
