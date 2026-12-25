@@ -289,4 +289,4 @@ function KpiCard({
     emerald: {
       bg: "linear-gradient(135deg, rgba(16,185,129,0.15), rgba(52,211,153,0.07))",
       border: "rgba(16,185,129,0.3)",
-      text: "#047857
+      text: "#047857",
