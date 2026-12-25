@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { OutreachRecord } from "@/lib/history";
 
 interface DashboardProps {
@@ -8,7 +8,12 @@ interface DashboardProps {
   onClear: () => void;
 }
 
+const DEFAULT_TEMPLATE =
+  "Hello {name}, thank you for applying for the {position} position at Whoswho. We would like to connect with you regarding the next step. Please let us know a good time to talk!";
+
 export default function Dashboard({ records, onClear }: DashboardProps) {
+  const [waTemplate, setWaTemplate] = useState(DEFAULT_TEMPLATE);
+
   const totalContacted = records.length;
   const totalReached = records.filter((r) => r.reached).length;
   const totalCalled = records.filter((r) => r.called).length;
@@ -31,6 +36,15 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
   }, {});
 
   const positionRows = Object.entries(byPosition).sort((a, b) => b[1].total - a[1].total);
+
+  function buildWhatsAppLink(record: OutreachRecord) {
+    if (!record.phoneE164) return null;
+    const digits = record.phoneE164.replace(/\D/g, "");
+    const message = waTemplate
+      .replaceAll("{name}", record.name || "Candidate")
+      .replaceAll("{position}", record.position || "the role");
+    return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+  }
 
   return (
     <section style={{ marginTop: 16 }}>
@@ -71,6 +85,19 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
         </div>
       </div>
 
+      <div style={{ marginBottom: 24, padding: 14, border: "1px solid #d1fae5", borderRadius: 8, background: "#f0fdf4" }}>
+        <label htmlFor="wa-template" style={{ display: "block", fontWeight: 600, marginBottom: 6, color: "#166534" }}>
+          WhatsApp Web Message Template (use {"{name}"} and {"{position}"})
+        </label>
+        <textarea
+          id="wa-template"
+          rows={3}
+          value={waTemplate}
+          onChange={(e) => setWaTemplate(e.target.value)}
+          style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid #86efac", fontFamily: "inherit" }}
+        />
+      </div>
+
       <h3>Candidates by Position</h3>
       {positionRows.length === 0 ? (
         <p style={{ color: "#666" }}>No outreach records yet. Send a campaign to populate this dashboard.</p>
@@ -108,22 +135,40 @@ export default function Dashboard({ records, onClear }: DashboardProps) {
             <th>Name</th>
             <th>Position</th>
             <th>Phone</th>
+            <th>WhatsApp Web</th>
             <th>Called?</th>
             <th>Status</th>
             <th>Date</th>
           </tr>
         </thead>
         <tbody>
-          {records.slice(0, 50).map((r) => (
-            <tr key={r.id}>
-              <td>{r.name}</td>
-              <td>{r.position}</td>
-              <td>{r.phoneE164 || "-"}</td>
-              <td>{r.called ? "Yes" : "No"}</td>
-              <td>{r.status}</td>
-              <td>{new Date(r.timestamp).toLocaleString()}</td>
-            </tr>
-          ))}
+          {records.slice(0, 50).map((r) => {
+            const waLink = buildWhatsAppLink(r);
+            return (
+              <tr key={r.id}>
+                <td>{r.name}</td>
+                <td>{r.position}</td>
+                <td>{r.phoneE164 || "-"}</td>
+                <td>
+                  {waLink ? (
+                    <a
+                      href={waLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={waButtonStyle}
+                    >
+                      Open WhatsApp
+                    </a>
+                  ) : (
+                    <span style={{ color: "#888" }}>No phone</span>
+                  )}
+                </td>
+                <td>{r.called ? "Yes" : "No"}</td>
+                <td>{r.status}</td>
+                <td>{new Date(r.timestamp).toLocaleString()}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </section>
@@ -146,4 +191,16 @@ const labelStyle: React.CSSProperties = {
 const valueStyle: React.CSSProperties = {
   fontSize: 24,
   fontWeight: 700,
+};
+
+const waButtonStyle: React.CSSProperties = {
+  display: "inline-block",
+  padding: "6px 10px",
+  background: "#25D366",
+  color: "#fff",
+  borderRadius: 6,
+  textDecoration: "none",
+  fontSize: 12,
+  fontWeight: 600,
+  whiteSpace: "nowrap",
 };
