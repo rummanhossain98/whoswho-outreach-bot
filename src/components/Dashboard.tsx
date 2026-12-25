@@ -406,3 +406,63 @@ const cardStyle: React.CSSProperties = {
   borderRadius: 18,
   boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.03)",
 };
+
+const greenPillStyle: React.CSSProperties = {
+  fontSize: 11,
+  fontWeight: 600,
+  padding: "4px 10px",
+  borderRadius: 999,
+  background: "#f0fdf4",
+  color: "#15803d",
+  border: "1px solid #bbf7d0",
+};
+
+const secondaryBtnStyle: React.CSSProperties = {
+  padding: "8px 14px",
+  borderRadius: 10,
+  border: "1px solid #cbd5e1",
+  background: "#ffffff",
+  color: "#0f172a",
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const disabledBtnStyle: React.CSSProperties = {
+  ...secondaryBtnStyle,
+  opacity: 0.45,
+  cursor: "not-allowed",
+};
+
+const waBtnStyle: React.CSSProperties = {
+  display: "inline-block",
+  padding: "5px 10px",
+  borderRadius: 7,
+  background: "#25D366",
+  color: "#ffffff",
+  textDecoration: "none",
+  fontSize: 11,
+  fontWeight: 600,
+  whiteSpace: "nowrap",
+};
+
+const copyBtnStyle: React.CSSProperties = {
+  padding: "5px 9px",
+  borderRadius: 7,
+  border: "1px solid #cbd5e1",
+  background: "#ffffff",
+  color: "#475569",
+  fontSize: 11,
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const thStyle: React.CSSProperties = {
+  padding: "10px 12px",
+  fontWeight: 600,
+};
+
+const tdStyle: React.CSSProperties = {
+  padding: "10px 12px",
+  verticalAlign: "middle",
+};
