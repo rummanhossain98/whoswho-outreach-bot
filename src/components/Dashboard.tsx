@@ -1,14 +1,149 @@
-import type { Metadata } from "next";
+"use client";
 
-export const metadata: Metadata = {
-  title: "WHOSWHO Outreach Bot & Dashboard",
-  description: "Excel-driven WhatsApp & Outlook outreach with position analytics",
-};
+import React from "react";
+import { OutreachRecord } from "@/lib/history";
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+interface DashboardProps {
+  records: OutreachRecord[];
+  onClear: () => void;
+}
+
+export default function Dashboard({ records, onClear }: DashboardProps) {
+  const totalContacted = records.length;
+  const totalReached = records.filter((r) => r.reached).length;
+  const totalCalled = records.filter((r) => r.called).length;
+  const waSent = records.filter((r) => r.status.includes("WA: sent")).length;
+  const emailSent = records.filter((r) => r.status.includes("Email: sent")).length;
+
+  const byPosition = records.reduce<
+    Record<string, { total: number; reached: number; called: number; wa: number; email: number }>
+  >((acc, rec) => {
+    const pos = rec.position || "Unspecified Position";
+    if (!acc[pos]) {
+      acc[pos] = { total: 0, reached: 0, called: 0, wa: 0, email: 0 };
+    }
+    acc[pos].total += 1;
+    if (rec.reached) acc[pos].reached += 1;
+    if (rec.called) acc[pos].called += 1;
+    if (rec.status.includes("WA: sent")) acc[pos].wa += 1;
+    if (rec.status.includes("Email: sent")) acc[pos].email += 1;
+    return acc;
+  }, {});
+
+  const positionRows = Object.entries(byPosition).sort((a, b) => b[1].total - a[1].total);
+
   return (
-    <html lang="en">
-      <body>{children}</body>
-    </html>
+    <section style={{ marginTop: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <h2 style={{ margin: 0 }}>Recruitment Outreach Overview</h2>
+        <button type="button" onClick={onClear} disabled={records.length === 0}>
+          Clear History
+        </button>
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+          gap: 12,
+          marginBottom: 24,
+        }}
+      >
+        <div style={cardStyle}>
+          <div style={labelStyle}>Total Contacted</div>
+          <div style={valueStyle}>{totalContacted}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Reached (Sent OK)</div>
+          <div style={valueStyle}>{totalReached}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Candidates Called</div>
+          <div style={valueStyle}>{totalCalled}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>WhatsApp Sent</div>
+          <div style={valueStyle}>{waSent}</div>
+        </div>
+        <div style={cardStyle}>
+          <div style={labelStyle}>Email Sent</div>
+          <div style={valueStyle}>{emailSent}</div>
+        </div>
+      </div>
+
+      <h3>Candidates by Position</h3>
+      {positionRows.length === 0 ? (
+        <p style={{ color: "#666" }}>No outreach records yet. Send a campaign to populate this dashboard.</p>
+      ) : (
+        <table border={1} cellPadding={8} style={{ width: "100%", borderCollapse: "collapse", marginBottom: 24 }}>
+          <thead>
+            <tr style={{ background: "#f5f5f5", textAlign: "left" }}>
+              <th>Position</th>
+              <th>Contacted</th>
+              <th>Reached</th>
+              <th>Called</th>
+              <th>WhatsApp</th>
+              <th>Email</th>
+            </tr>
+          </thead>
+          <tbody>
+            {positionRows.map(([position, stats]) => (
+              <tr key={position}>
+                <td><strong>{position}</strong></td>
+                <td>{stats.total}</td>
+                <td>{stats.reached}</td>
+                <td>{stats.called}</td>
+                <td>{stats.wa}</td>
+                <td>{stats.email}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h3>Recent Candidate Log</h3>
+      <table border={1} cellPadding={8} style={{ width: "100%", borderCollapse: "collapse" }}>
+        <thead>
+          <tr style={{ background: "#f5f5f5", textAlign: "left" }}>
+            <th>Name</th>
+            <th>Position</th>
+            <th>Phone</th>
+            <th>Called?</th>
+            <th>Status</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {records.slice(0, 50).map((r) => (
+            <tr key={r.id}>
+              <td>{r.name}</td>
+              <td>{r.position}</td>
+              <td>{r.phoneE164 || "-"}</td>
+              <td>{r.called ? "Yes" : "No"}</td>
+              <td>{r.status}</td>
+              <td>{new Date(r.timestamp).toLocaleString()}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
+
+const cardStyle: React.CSSProperties = {
+  border: "1px solid #ddd",
+  borderRadius: 8,
+  padding: 16,
+  background: "#fafafa",
+};
+
+const labelStyle: React.CSSProperties = {
+  fontSize: 12,
+  color: "#555",
+  marginBottom: 4,
+};
+
+const valueStyle: React.CSSProperties = {
+  fontSize: 24,
+  fontWeight: 700,
+};
