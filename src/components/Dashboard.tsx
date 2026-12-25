@@ -404,4 +404,5 @@ const cardStyle: React.CSSProperties = {
   background: "#ffffff",
   border: "1px solid #e2e8f0",
   borderRadius: 18,
-  boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42
+  boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.03)",
+};
