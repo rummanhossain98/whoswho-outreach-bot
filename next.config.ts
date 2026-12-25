@@ -1,0 +1,11 @@
+MICROSOFT_CLIENT_ID=your_entra_app_client_id
+MICROSOFT_CLIENT_SECRET=your_entra_app_client_secret
+MICROSOFT_TENANT_ID=common
+MICROSOFT_REDIRECT_URI=https://your-app.vercel.app/api/auth/microsoft/callback
+
+WA_PHONE_NUMBER_ID=your_meta_phone_number_id
+WA_ACCESS_TOKEN=your_meta_system_user_token
+WA_TEMPLATE_NAME=outreach_template
+WA_TEMPLATE_LANG=en
+
+APP_COOKIE_SECRET=replace_with_a_long_random_secret
