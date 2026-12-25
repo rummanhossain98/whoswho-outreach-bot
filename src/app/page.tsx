@@ -243,13 +243,14 @@ export default function HomePage() {
         style={{
           position: "fixed",
           inset: 0,
-          zIndex: -1,
+          zIndex: 0,
+          pointerEvents: "none",
           backgroundColor: "#1e1b4b",
           backgroundImage: AURORA_BG,
         }}
       />
 
-      <main style={{ maxWidth: 1240, margin: "0 auto", fontFamily: "system-ui, sans-serif" }}>
+      <main style={{ position: "relative", zIndex: 1, maxWidth: 1240, margin: "0 auto", fontFamily: "system-ui, sans-serif" }}>
         <header
           className="whoswho-glass"
           style={{
