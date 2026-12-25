@@ -1,641 +1,362 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { normalizePhone } from "@/lib/phone";
-import { clearHistory, loadHistory, OutreachRecord, saveHistory } from "@/lib/history";
-import Dashboard from "@/components/Dashboard";
 
-type Channel = "whatsapp" | "email" | "both";
-type Tab = "campaign" | "dashboard";
-
-interface ContactRow {
+type ContactRow = {
   id: string;
   name: string;
-  email: string;
   position: string;
+  email: string;
   phoneRaw: string;
-  phoneE164: string | null;
+  phoneE164: string;
+  date: string; // YYYY-MM-DD (editable per candidate)
+  time: string; // HH:MM (editable per candidate)
   called: boolean;
   status: string;
+};
+
+function normalizeBdPhone(raw: unknown): string {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("880")) return `+${digits}`;
+  if (digits.startsWith("01") && digits.length === 11) return `+880${digits}`;
+  if (digits.length === 10 && digits.startsWith("1")) return `+880${digits}`;
+  return digits.startsWith("+") ? digits : `+${digits}`;
+}
+
+function toInputDate(raw: unknown): string {
+  if (!raw) return "";
+  if (typeof raw === "number") {
+    // Excel serial date conversion
+    const utcDays = Math.floor(raw - 25569);
+    const dt = new Date(utcDays * 86400 * 1000);
+    return Number.isNaN(dt.getTime()) ? "" : dt.toISOString().slice(0, 10);
+  }
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+}
+
+function toInputTime(raw: unknown): string {
+  if (!raw) return "";
+  if (typeof raw === "number" && raw >= 0 && raw < 1) {
+    // Excel fractional day time conversion
+    const totalMinutes = Math.round(raw * 24 * 60);
+    const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, "0");
+    const mm = String(totalMinutes % 60).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+  const str = String(raw).trim();
+  if (/^\d{2}:\d{2}$/.test(str)) return str;
+  const match12h = str.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (match12h) {
+    let hours = Number(match12h[1]) % 12;
+    if (match12h[3].toUpperCase() === "PM") hours += 12;
+    return `${String(hours).padStart(2, "0")}:${match12h[2]}`;
+  }
+  return "";
+}
+
+function formatPrettyDate(raw: string): string {
+  if (!raw) return "";
+  const [y, m, d] = raw.split("-").map(Number);
+  if (!y || !m || !d) return raw;
+  const dt = new Date(y, m - 1, d);
+  return Number.isNaN(dt.getTime())
+    ? raw
+    : dt.toLocaleDateString("en-GB", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+}
+
+function formatPrettyTime(raw: string): string {
+  if (!raw) return "";
+  const [h, min] = raw.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(min)) return raw;
+  const dt = new Date();
+  dt.setHours(h, min, 0, 0);
+  return dt.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
 }
 
 export default function HomePage() {
-  const [tab, setTab] = useState<Tab>("campaign");
   const [rows, setRows] = useState<ContactRow[]>([]);
-  const [history, setHistory] = useState<OutreachRecord[]>([]);
-  const [channel, setChannel] = useState<Channel>("whatsapp");
-  const [subject, setSubject] = useState("Interview Update");
+  const [defaultDate, setDefaultDate] = useState("");
+  const [defaultTime, setDefaultTime] = useState("");
   const [message, setMessage] = useState(
-    "Hello {{name}}, thank you for applying for the {{position}} role at WHOSWHO. We would like to connect with you regarding the next step."
+    "Hello {{name}}, thank you for applying for the {{position}} role at WHOSWHO. Your interview is scheduled on {{date}} at {{time}} BST."
   );
-  const [sending, setSending] = useState(false);
-  const [dhakaTime, setDhakaTime] = useState("--:--:--");
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState("");
 
-  useEffect(() => {
-    setHistory(loadHistory());
-  }, []);
+  function buildPersonalized(row: ContactRow): string {
+    const prettyDate = formatPrettyDate(row.date || defaultDate) || "[date]";
+    const prettyTime = formatPrettyTime(row.time || defaultTime) || "[time]";
+    return message
+      .replace(/\{\{name\}\}/gi, row.name || "there")
+      .replace(/\{\{position\}\}/gi, row.position || "the role")
+      .replace(/\{\{date\}\}/gi, prettyDate)
+      .replace(/\{\{time\}\}/gi, prettyTime);
+  }
 
-  useEffect(() => {
-    const updateClock = () => {
-      setDhakaTime(
-        new Date().toLocaleTimeString("en-GB", {
-          timeZone: "Asia/Dhaka",
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        })
-      );
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleExcelUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setFileName(file.name);
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: "array" });
-    const sheet = wb.Sheets[wb.SheetNames[0]];
-    const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
 
-    const parsed: ContactRow[] = json.map((r, idx) => {
-      const phoneRaw = String(r.phone ?? r.mobile ?? r.number ?? r.whatsapp ?? "").trim();
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, {
+      defval: "",
+    });
+
+    const parsed: ContactRow[] = rawRows.map((item, idx) => {
+      const name = String(
+        item.Name ?? item.name ?? item["Candidate Name"] ?? ""
+      ).trim();
+      const position = String(
+        item.Position ?? item.position ?? item.Role ?? ""
+      ).trim();
+      const email = String(item.Email ?? item.email ?? "").trim();
+      const phoneRaw = String(
+        item.Phone ?? item.phone ?? item["Phone (E.164)"] ?? item.Mobile ?? ""
+      ).trim();
+
+      // Auto-populate Date & Time columns from Excel if present, otherwise use defaults
+      const excelDate = toInputDate(
+        item.Date ?? item.date ?? item["Interview Date"] ?? ""
+      );
+      const excelTime = toInputTime(
+        item.Time ?? item.time ?? item["Interview Time"] ?? ""
+      );
+
       return {
         id: `${Date.now()}-${idx}`,
-        name: String(r.name ?? r.full_name ?? "").trim(),
-        email: String(r.email ?? r.mail ?? "").trim(),
-        position: String(r.position ?? r.role ?? r.designation ?? "Unspecified Position").trim(),
+        name,
+        position,
+        email,
         phoneRaw,
-        phoneE164: normalizePhone(phoneRaw, "BD"),
+        phoneE164: normalizeBdPhone(phoneRaw),
+        date: excelDate || defaultDate,
+        time: excelTime || defaultTime,
         called: false,
         status: "Ready",
       };
     });
+
     setRows(parsed);
+    setUploadNotice(
+      `Loaded ${parsed.length} candidates with automatic Date & Time columns.`
+    );
   }
 
-  function buildPersonalized(row: ContactRow) {
-    return message
-      .replace(/\{\{name\}\}/gi, row.name || "there")
-      .replace(/\{\{position\}\}/gi, row.position || "the role");
+  function updateRow(
+    index: number,
+    patch: Partial<Pick<ContactRow, "date" | "time" | "called" | "status">>
+  ) {
+    setRows((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, ...patch } : row))
+    );
   }
 
-  function buildWaLink(row: ContactRow) {
-    if (!row.phoneE164) return null;
+  function applyDefaultsToAllRows() {
+    setRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        date: defaultDate || row.date,
+        time: defaultTime || row.time,
+      }))
+    );
+  }
+
+  function openWhatsApp(row: ContactRow, index: number) {
     const digits = row.phoneE164.replace(/\D/g, "");
-    return `https://wa.me/${digits}?text=${encodeURIComponent(buildPersonalized(row))}`;
+    if (!digits) return;
+    const text = encodeURIComponent(buildPersonalized(row));
+    window.open(`https://wa.me/${digits}?text=${text}`, "_blank", "noopener,noreferrer");
+    updateRow(index, { status: "WA: opened (Web)" });
   }
 
-  function markWaOpened(index: number) {
-    const updated = [...rows];
-    const row = updated[index];
-    const nextStatus =
-      row.status === "Ready" ? "WA: opened (Web)" : `${row.status} | WA: opened (Web)`;
-    updated[index] = { ...row, status: nextStatus };
-    setRows(updated);
+  function exportResultsExcel() {
+    const exportData = rows.map((row) => ({
+      Name: row.name,
+      Position: row.position,
+      Email: row.email,
+      "Phone (E.164)": row.phoneE164,
+      Date: row.date,
+      Time: row.time,
+      Called: row.called ? "Yes" : "No",
+      Status: row.status,
+      Personalized_SMS: buildPersonalized(row),
+    }));
 
-    const record: OutreachRecord = {
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      phoneE164: row.phoneE164 || "",
-      position: row.position,
-      channel: "whatsapp",
-      reached: true,
-      called: row.called,
-      status: nextStatus,
-      timestamp: new Date().toISOString(),
-    };
-
-    const exists = history.some((h) => h.id === row.id);
-    const nextHistory = exists
-      ? history.map((h) => (h.id === row.id ? { ...h, reached: true, status: nextStatus } : h))
-      : [record, ...history];
-    setHistory(nextHistory);
-    saveHistory(nextHistory);
-  }
-
-  function toggleCalled(index: number) {
-    const updated = [...rows];
-    updated[index] = { ...updated[index], called: !updated[index].called };
-    setRows(updated);
-
-    const row = updated[index];
-    const nextHistory = history.map((h) => (h.id === row.id ? { ...h, called: row.called } : h));
-    setHistory(nextHistory);
-    saveHistory(nextHistory);
-  }
-
-  async function sendAll() {
-    setSending(true);
-    const updated = [...rows];
-    const newRecords: OutreachRecord[] = [];
-
-    for (let i = 0; i < updated.length; i++) {
-      const row = updated[i];
-      const personalized = buildPersonalized(row);
-      const logs: string[] = [];
-      let reached = false;
-
-      if (channel === "email" || channel === "both") {
-        if (!row.email) {
-          logs.push("Email: missing");
-        } else {
-          const res = await fetch("/api/send/email", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ to: row.email, subject, message: personalized }),
-          });
-          const data = await res.json();
-          if (data.ok) {
-            reached = true;
-            logs.push("Email: sent");
-          } else {
-            logs.push(`Email: failed (${data.error})`);
-          }
-        }
-      }
-
-      if (channel === "whatsapp" || channel === "both") {
-        if (!row.phoneE164) {
-          logs.push("WA: invalid/not found");
-        } else {
-          const res = await fetch("/api/send/whatsapp", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              phoneE164: row.phoneE164,
-              name: row.name,
-              message: personalized,
-            }),
-          });
-          const data = await res.json();
-          if (data.ok) {
-            reached = true;
-            logs.push("WA: sent");
-          } else {
-            logs.push(`WA: failed (${data.error})`);
-          }
-        }
-      }
-
-      const finalStatus = logs.join(" | ");
-      updated[i] = { ...row, status: finalStatus };
-      setRows([...updated]);
-
-      newRecords.push({
-        id: row.id,
-        name: row.name,
-        email: row.email,
-        phoneE164: row.phoneE164 || "",
-        position: row.position,
-        channel,
-        reached,
-        called: row.called,
-        status: finalStatus,
-        timestamp: new Date().toISOString(),
-      });
-
-      await new Promise((r) => setTimeout(r, 900));
-    }
-
-    const merged = [...newRecords, ...history];
-    setHistory(merged);
-    saveHistory(merged);
-    setSending(false);
-  }
-
-  function exportResults() {
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(exportData);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Results");
-    XLSX.writeFile(wb, "outreach_results.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Outreach Results");
+    XLSX.writeFile(wb, "whoswho-outreach-results.xlsx");
   }
 
-  function handleClearHistory() {
-    clearHistory();
-    setHistory([]);
-  }
+  const previewText = useMemo(() => {
+    const sample = rows[0] ?? {
+      id: "sample",
+      name: "Candidate Name",
+      position: "Role",
+      email: "",
+      phoneRaw: "",
+      phoneE164: "",
+      date: defaultDate,
+      time: defaultTime,
+      called: false,
+      status: "Ready",
+    };
+    return buildPersonalized(sample);
+  }, [rows, defaultDate, defaultTime, message]);
 
   return (
-    <main style={{ maxWidth: 1120, margin: "0 auto", padding: "24px 16px 48px" }}>
-      <header
-        style={{
-          ...cardStyle,
-          position: "sticky",
-          top: 12,
-          zIndex: 20,
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          padding: "14px 20px",
-          marginBottom: 20,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 12,
-              background: "#0f172a",
-              color: "#ffffff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 800,
-              fontSize: 16,
-            }}
-          >
-            W
-          </div>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontWeight: 700, fontSize: 15, color: "#0f172a" }}>
-                WHOSWHO Outreach Bot
-              </span>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 600,
-                  padding: "3px 9px",
-                  borderRadius: 999,
-                  background: "#ecfdf5",
-                  color: "#047857",
-                  border: "1px solid #a7f3d0",
-                }}
-              >
-                HR Ops
-              </span>
-            </div>
-            <div style={{ fontSize: 12, color: "#64748b" }}>
-              Excel-driven WhatsApp &amp; Outlook Outreach
-            </div>
-          </div>
+    <main style={{ maxWidth: 1200, margin: "24px auto", padding: "0 16px", fontFamily: "system-ui, sans-serif" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 22 }}>WHOSWHO Outreach Bot</h1>
+          <p style={{ margin: "4px 0 0", color: "#4b5563", fontSize: 13 }}>
+            Per-candidate Date &amp; Time slots synced with {"{{date}}"} and {"{{time}}"}
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={exportResultsExcel}
+          disabled={rows.length === 0}
+          style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", cursor: "pointer" }}
+        >
+          Download Results Excel
+        </button>
+      </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={pillStyle}>Dhaka (BST): {dhakaTime}</span>
-          <button
-            type="button"
-            onClick={() => setTab("campaign")}
-            style={tab === "campaign" ? activeTabBtnStyle : tabBtnStyle}
-          >
-            Send Campaign
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("dashboard")}
-            style={tab === "dashboard" ? activeTabBtnStyle : tabBtnStyle}
-          >
-            Dashboard ({history.length})
-          </button>
-        </div>
-      </header>
-
-      {tab === "dashboard" ? (
-        <Dashboard records={history} onClear={handleClearHistory} />
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <section
-            style={{
-              ...cardStyle,
-              padding: 20,
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: 16,
-              alignItems: "center",
-            }}
-          >
-            <div>
-              <div style={labelStyle}>1. Upload Candidate Sheet</div>
-              <label style={uploadBoxStyle}>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleFile}
-                  style={{ display: "none" }}
-                />
-                <span>{fileName ? fileName : "Choose .xlsx / .xls / .csv"}</span>
-              </label>
-            </div>
-
-            <div>
-              <div style={labelStyle}>2. Outreach Channel</div>
-              <select
-                value={channel}
-                onChange={(e) => setChannel(e.target.value as Channel)}
-                style={inputStyle}
-              >
-                <option value="whatsapp">WhatsApp (API / Web)</option>
-                <option value="email">Email (Outlook)</option>
-                <option value="both">Both (WhatsApp + Email)</option>
-              </select>
-            </div>
-
-            <div>
-              <div style={labelStyle}>3. Outlook Connection</div>
-              <a href="/api/auth/microsoft/login" style={{ textDecoration: "none" }}>
-                <button type="button" style={{ ...secondaryBtnStyle, width: "100%" }}>
-                  Link Outlook Account
-                </button>
-              </a>
-            </div>
-          </section>
-
-          <section style={{ ...cardStyle, padding: 20 }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 8,
-                marginBottom: 12,
-              }}
-            >
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-                  Message Template
-                </h2>
-                <p style={{ margin: "2px 0 0", fontSize: 12, color: "#64748b" }}>
-                  Use <code>{"{{name}}"}</code> and <code>{"{{position}}"}</code> to personalize every row.
-                </p>
-              </div>
-              <span
-                style={{
-                  ...pillStyle,
-                  background: "#f0fdf4",
-                  color: "#15803d",
-                  borderColor: "#bbf7d0",
-                }}
-              >
-                Tip: Use Open WhatsApp below without Meta API
-              </span>
-            </div>
-
-            {(channel === "email" || channel === "both") && (
-              <div style={{ marginBottom: 12 }}>
-                <input
-                  style={inputStyle}
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Email subject"
-                />
-              </div>
-            )}
-
-            <textarea
-              style={{ ...inputStyle, minHeight: 96, resize: "vertical", fontFamily: "inherit" }}
-              rows={4}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="Use {{name}} and {{position}} for personalization"
+      <section style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16, marginBottom: 20, background: "#fff" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 12 }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+            <span>Upload Candidate Excel (.xlsx / .csv)</span>
+            <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+            <span>Default Date</span>
+            <input
+              type="date"
+              value={defaultDate}
+              onChange={(e) => setDefaultDate(e.target.value)}
+              style={{ padding: 8, borderRadius: 8, border: "1px solid #d1d5db" }}
             />
-
-            <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                disabled={sending || rows.length === 0}
-                onClick={sendAll}
-                style={rows.length === 0 || sending ? disabledBtnStyle : primaryBtnStyle}
-              >
-                {sending ? "Sending via API..." : `Send API Campaign (${rows.length})`}
-              </button>
-              <button
-                type="button"
-                disabled={rows.length === 0}
-                onClick={exportResults}
-                style={rows.length === 0 ? disabledBtnStyle : secondaryBtnStyle}
-              >
-                Download Results Excel
-              </button>
-            </div>
-          </section>
-
-          <section style={{ ...cardStyle, padding: 20 }}>
-            <div style={{ marginBottom: 12 }}>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-                Loaded Candidates ({rows.length})
-              </h2>
-            </div>
-
-            <div style={{ overflowX: "auto", border: "1px solid #e2e8f0", borderRadius: 12 }}>
-              <table
-                style={{
-                  width: "100%",
-                  borderCollapse: "collapse",
-                  fontSize: 13,
-                  minWidth: 720,
-                }}
-              >
-                <thead>
-                  <tr style={{ background: "#f8fafc", textAlign: "left", color: "#475569" }}>
-                    <th style={thStyle}>Name</th>
-                    <th style={thStyle}>Position</th>
-                    <th style={thStyle}>Email</th>
-                    <th style={thStyle}>Phone (E.164)</th>
-                    <th style={thStyle}>WhatsApp Web</th>
-                    <th style={{ ...thStyle, textAlign: "center" }}>Called?</th>
-                    <th style={thStyle}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ padding: 28, textAlign: "center", color: "#64748b" }}>
-                        Upload an Excel file above to preview candidates and launch outreach.
-                      </td>
-                    </tr>
-                  ) : (
-                    rows.map((r, i) => {
-                      const waLink = buildWaLink(r);
-                      const isFailed = r.status.toLowerCase().includes("failed");
-                      const isOk =
-                        r.status.toLowerCase().includes("sent") ||
-                        r.status.toLowerCase().includes("opened");
-                      return (
-                        <tr key={r.id} style={{ borderTop: "1px solid #f1f5f9" }}>
-                          <td style={{ ...tdStyle, fontWeight: 600, color: "#0f172a" }}>{r.name}</td>
-                          <td style={tdStyle}>{r.position}</td>
-                          <td style={{ ...tdStyle, color: "#475569" }}>{r.email || "-"}</td>
-                          <td style={{ ...tdStyle, fontFamily: "monospace", color: "#334155" }}>
-                            {r.phoneE164 || `Invalid (${r.phoneRaw})`}
-                          </td>
-                          <td style={tdStyle}>
-                            {waLink ? (
-                              <a
-                                href={waLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={() => markWaOpened(i)}
-                                style={waBtnStyle}
-                              >
-                                Open WhatsApp
-                              </a>
-                            ) : (
-                              <span style={{ color: "#94a3b8", fontSize: 12 }}>No phone</span>
-                            )}
-                          </td>
-                          <td style={{ ...tdStyle, textAlign: "center" }}>
-                            <input
-                              type="checkbox"
-                              checked={r.called}
-                              onChange={() => toggleCalled(i)}
-                            />
-                          </td>
-                          <td style={tdStyle}>
-                            <span
-                              style={{
-                                display: "inline-block",
-                                padding: "3px 9px",
-                                borderRadius: 999,
-                                fontSize: 11,
-                                fontWeight: 600,
-                                background: isFailed ? "#fef2f2" : isOk ? "#ecfdf5" : "#f1f5f9",
-                                color: isFailed ? "#b91c1c" : isOk ? "#047857" : "#475569",
-                              }}
-                            >
-                              {r.status}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+            <span>Default Time (BST)</span>
+            <input
+              type="time"
+              value={defaultTime}
+              onChange={(e) => setDefaultTime(e.target.value)}
+              style={{ padding: 8, borderRadius: 8, border: "1px solid #d1d5db" }}
+            />
+          </label>
+          <div style={{ display: "flex", alignItems: "flex-end" }}>
+            <button
+              type="button"
+              onClick={applyDefaultsToAllRows}
+              disabled={rows.length === 0}
+              style={{ padding: "9px 12px", borderRadius: 8, border: "none", background: "#111827", color: "#fff", cursor: "pointer", width: "100%" }}
+            >
+              Apply Date/Time to All Rows
+            </button>
+          </div>
         </div>
-      )}
+
+        <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+          <span>Message Template (supports {"{{name}}"}, {"{{position}}"}, {"{{date}}"}, {"{{time}}"})</span>
+          <textarea
+            rows={3}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            style={{ padding: 10, borderRadius: 8, border: "1px solid #d1d5db", fontSize: 13 }}
+          />
+        </label>
+
+        <div style={{ marginTop: 10, fontSize: 12, color: "#374151" }}>
+          <strong>Live Preview:</strong> {previewText}
+        </div>
+        {uploadNotice && (
+          <div style={{ marginTop: 8, fontSize: 12, color: "#047857" }}>{uploadNotice}</div>
+        )}
+      </section>
+
+      <section style={{ border: "1px solid #e5e7eb", borderRadius: 12, overflowX: "auto", background: "#fff" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <thead>
+            <tr style={{ background: "#f9fafb", textAlign: "left", borderBottom: "1px solid #e5e7eb" }}>
+              <th style={{ padding: 10 }}>Name</th>
+              <th style={{ padding: 10 }}>Position</th>
+              <th style={{ padding: 10 }}>Phone (E.164)</th>
+              <th style={{ padding: 10 }}>Date</th>
+              <th style={{ padding: 10 }}>Time</th>
+              <th style={{ padding: 10 }}>WhatsApp Web</th>
+              <th style={{ padding: 10 }}>Called?</th>
+              <th style={{ padding: 10 }}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, idx) => (
+              <tr key={row.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
+                <td style={{ padding: 10, fontWeight: 500 }}>{row.name || "-"}</td>
+                <td style={{ padding: 10 }}>{row.position || "-"}</td>
+                <td style={{ padding: 10 }}>{row.phoneE164 || "-"}</td>
+                <td style={{ padding: 10 }}>
+                  <input
+                    type="date"
+                    value={row.date}
+                    onChange={(e) => updateRow(idx, { date: e.target.value })}
+                    style={{ padding: "5px 6px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: 12 }}
+                  />
+                </td>
+                <td style={{ padding: 10 }}>
+                  <input
+                    type="time"
+                    value={row.time}
+                    onChange={(e) => updateRow(idx, { time: e.target.value })}
+                    style={{ padding: "5px 6px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: 12 }}
+                  />
+                </td>
+                <td style={{ padding: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => openWhatsApp(row, idx)}
+                    style={{ padding: "6px 10px", borderRadius: 6, border: "none", background: "#16a34a", color: "#fff", cursor: "pointer", fontSize: 12 }}
+                  >
+                    Open WhatsApp
+                  </button>
+                </td>
+                <td style={{ padding: 10 }}>
+                  <input
+                    type="checkbox"
+                    checked={row.called}
+                    onChange={(e) => updateRow(idx, { called: e.target.checked })}
+                  />
+                </td>
+                <td style={{ padding: 10, fontSize: 12 }}>{row.status}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={8} style={{ padding: 20, textAlign: "center", color: "#6b7280" }}>
+                  Upload an Excel file to automatically add Date and Time slots for each candidate.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </section>
     </main>
   );
 }
-
-const cardStyle: React.CSSProperties = {
-  background: "#ffffff",
-  border: "1px solid #e2e8f0",
-  borderRadius: 18,
-  boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.03)",
-};
-
-const pillStyle: React.CSSProperties = {
-  fontSize: 12,
-  fontWeight: 600,
-  padding: "6px 12px",
-  borderRadius: 999,
-  background: "#f8fafc",
-  color: "#334155",
-  border: "1px solid #e2e8f0",
-  fontFamily: "monospace",
-};
-
-const tabBtnStyle: React.CSSProperties = {
-  padding: "7px 14px",
-  borderRadius: 10,
-  border: "1px solid #e2e8f0",
-  background: "#ffffff",
-  color: "#334155",
-  fontSize: 12,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-const activeTabBtnStyle: React.CSSProperties = {
-  ...tabBtnStyle,
-  background: "#0f172a",
-  color: "#ffffff",
-  borderColor: "#0f172a",
-};
-
-const labelStyle: React.CSSProperties = {
-  fontSize: 11,
-  fontWeight: 700,
-  textTransform: "uppercase",
-  letterSpacing: "0.04em",
-  color: "#64748b",
-  marginBottom: 6,
-};
-
-const uploadBoxStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: "9px 12px",
-  borderRadius: 10,
-  border: "1px dashed #94a3b8",
-  background: "#f8fafc",
-  color: "#0f172a",
-  fontSize: 12,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-const inputStyle: React.CSSProperties = {
-  width: "100%",
-  padding: "9px 12px",
-  borderRadius: 10,
-  border: "1px solid #cbd5e1",
-  background: "#f8fafc",
-  color: "#0f172a",
-  fontSize: 13,
-  outline: "none",
-};
-
-const primaryBtnStyle: React.CSSProperties = {
-  padding: "9px 16px",
-  borderRadius: 10,
-  border: "none",
-  background: "#0f172a",
-  color: "#ffffff",
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-const secondaryBtnStyle: React.CSSProperties = {
-  padding: "9px 16px",
-  borderRadius: 10,
-  border: "1px solid #cbd5e1",
-  background: "#ffffff",
-  color: "#0f172a",
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-const disabledBtnStyle: React.CSSProperties = {
-  ...secondaryBtnStyle,
-  opacity: 0.45,
-  cursor: "not-allowed",
-};
-
-const waBtnStyle: React.CSSProperties = {
-  display: "inline-block",
-  padding: "6px 10px",
-  borderRadius: 8,
-  background: "#25D366",
-  color: "#ffffff",
-  textDecoration: "none",
-  fontSize: 12,
-  fontWeight: 600,
-  whiteSpace: "nowrap",
-};
-
-const thStyle: React.CSSProperties = {
-  padding: "10px 12px",
-  fontWeight: 600,
-  fontSize: 12,
-};
-
-const tdStyle: React.CSSProperties = {
-  padding: "10px 12px",
-  verticalAlign: "middle",
-};
