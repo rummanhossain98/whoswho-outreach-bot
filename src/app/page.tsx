@@ -237,7 +237,7 @@ export default function HomePage() {
   }, [rows, defaultDate, defaultTime, message]);
 
   return (
-    <div style={{ position: "relative", minHeight: "100vh", width: "100%", padding: "24px 16px 48px" }}>
+    <div style={{ position: "relative", minHeight: "100vh", width: "100%", padding: "24px clamp(12px, 2vw, 24px) 48px" }}>
       <div
         aria-hidden="true"
         style={{
@@ -250,7 +250,7 @@ export default function HomePage() {
         }}
       />
 
-      <main style={{ position: "relative", zIndex: 1, maxWidth: 1240, margin: "0 auto", fontFamily: "system-ui, sans-serif" }}>
+      <main style={{ position: "relative", zIndex: 1, maxWidth: 1560, margin: "0 auto", fontFamily: "system-ui, sans-serif" }}>
         <header
           className="whoswho-glass"
           style={{
@@ -308,89 +308,125 @@ export default function HomePage() {
           </div>
         </header>
 
-        <section className="whoswho-glass" style={{ borderRadius: 14, padding: 18, marginBottom: 20 }}>
-          <div
+        <div className="whoswho-top-grid">
+          <section className="whoswho-glass" style={{ borderRadius: 14, padding: 18 }}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                gap: 12,
+                marginBottom: 12,
+              }}
+            >
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Upload Excel (.xlsx / .csv)</span>
+                <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Default Date</span>
+                <input
+                  type="date"
+                  value={defaultDate}
+                  onChange={(e) => setDefaultDate(e.target.value)}
+                  style={{ padding: 8, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Default Time (BST)</span>
+                <input
+                  type="time"
+                  value={defaultTime}
+                  onChange={(e) => setDefaultTime(e.target.value)}
+                  style={{ padding: 8, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff" }}
+                />
+              </label>
+              <div style={{ display: "flex", alignItems: "flex-end" }}>
+                <button
+                  type="button"
+                  onClick={applyDefaultsToAllRows}
+                  disabled={rows.length === 0}
+                  style={{
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: "linear-gradient(135deg, #5b21b6 0%, #ea580c 100%)",
+                    color: "#fff",
+                    fontWeight: 600,
+                    cursor: rows.length === 0 ? "not-allowed" : "pointer",
+                    width: "100%",
+                    opacity: rows.length === 0 ? 0.55 : 1,
+                  }}
+                >
+                  Apply Date/Time to All Rows
+                </button>
+              </div>
+            </div>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+              <span style={{ fontWeight: 600, color: "#1e1b4b" }}>
+                Message Template ({"{{name}}"}, {"{{position}}"}, {"{{date}}"}, {"{{time}}"})
+              </span>
+              <textarea
+                rows={3}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                style={{ padding: 10, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff", fontSize: 13 }}
+              />
+            </label>
+
+            {uploadNotice && (
+              <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: "#047857" }}>
+                {uploadNotice}
+              </div>
+            )}
+          </section>
+
+          <aside
+            className="whoswho-glass"
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              borderRadius: 14,
+              padding: 18,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
               gap: 12,
-              marginBottom: 12,
             }}
           >
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-              <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Upload Excel (.xlsx / .csv)</span>
-              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-              <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Default Date</span>
-              <input
-                type="date"
-                value={defaultDate}
-                onChange={(e) => setDefaultDate(e.target.value)}
-                style={{ padding: 8, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff" }}
-              />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-              <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Default Time (BST)</span>
-              <input
-                type="time"
-                value={defaultTime}
-                onChange={(e) => setDefaultTime(e.target.value)}
-                style={{ padding: 8, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff" }}
-              />
-            </label>
-            <div style={{ display: "flex", alignItems: "flex-end" }}>
-              <button
-                type="button"
-                onClick={applyDefaultsToAllRows}
-                disabled={rows.length === 0}
+            <div>
+              <div
                 style={{
-                  padding: "9px 12px",
-                  borderRadius: 8,
-                  border: "none",
-                  background: "linear-gradient(135deg, #5b21b6 0%, #ea580c 100%)",
-                  color: "#fff",
-                  fontWeight: 600,
-                  cursor: rows.length === 0 ? "not-allowed" : "pointer",
-                  width: "100%",
-                  opacity: rows.length === 0 ? 0.55 : 1,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  color: "#5b21b6",
                 }}
               >
-                Apply Date/Time to All Rows
-              </button>
+                Live Outreach Preview
+              </div>
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: 12,
+                  borderRadius: 10,
+                  background: "rgba(255,255,255,0.78)",
+                  border: "1px solid rgba(124,58,237,0.18)",
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                  color: "#0f172a",
+                }}
+              >
+                {previewText}
+              </div>
             </div>
-          </div>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-            <span style={{ fontWeight: 600, color: "#1e1b4b" }}>
-              Message Template ({"{{name}}"}, {"{{position}}"}, {"{{date}}"}, {"{{time}}"})
-            </span>
-            <textarea
-              rows={3}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              style={{ padding: 10, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff", fontSize: 13 }}
-            />
-          </label>
-
-          <div
-            style={{
-              marginTop: 12,
-              padding: "8px 12px",
-              borderRadius: 8,
-              background: "rgba(124,58,237,0.09)",
-              fontSize: 12,
-              color: "#1e1b4b",
-            }}
-          >
-            <strong>Live Preview:</strong> {previewText}
-          </div>
-          {uploadNotice && (
-            <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: "#047857" }}>
-              {uploadNotice}
+            <div style={{ fontSize: 12, color: "#475569", display: "grid", gap: 4 }}>
+              <div>• Expected headers: <strong>Name</strong>, <strong>Position</strong>, <strong>Phone</strong>, <strong>Date</strong>, <strong>Time</strong></div>
+              <div>• Auto-normalizes BD numbers to <strong>+8801XXXXXXXXX</strong></div>
+              <div>• Row edits override default Date/Time slots</div>
             </div>
-          )}
-        </section>
+          </aside>
+        </div>
 
         {activeTab === "dashboard" && (
           <Dashboard
