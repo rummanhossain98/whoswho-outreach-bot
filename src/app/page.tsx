@@ -100,6 +100,8 @@ export default function HomePage() {
   const [defaultDate, setDefaultDate] = useState("");
   const [defaultTime, setDefaultTime] = useState("");
   const [activeTab, setActiveTab] = useState<"dashboard" | "candidates">("dashboard");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "pending" | "reached" | "called">("all");
   const [message, setMessage] = useState(
     "Hello {{name}}, thank you for applying for the {{position}} role at WHOSWHO. Your interview is scheduled on {{date}} at {{time}} BST."
   );
@@ -236,8 +238,42 @@ export default function HomePage() {
     return buildPersonalized(sample);
   }, [rows, defaultDate, defaultTime, message]);
 
+  const filteredRows = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return rows
+      .map((row, idx) => ({ row, idx }))
+      .filter(({ row }) => {
+        const matchesQuery =
+          !q ||
+          row.name.toLowerCase().includes(q) ||
+          row.position.toLowerCase().includes(q) ||
+          row.phoneE164.toLowerCase().includes(q);
+        if (!matchesQuery) return false;
+        const reached = row.sentCount > 0 || row.called || /opened|sent/i.test(row.status);
+        if (filterMode === "pending") return !reached;
+        if (filterMode === "reached") return reached;
+        if (filterMode === "called") return row.called;
+        return true;
+      });
+  }, [rows, searchTerm, filterMode]);
+
+  const readiness = useMemo(() => {
+    const validPhones = rows.filter((r) => r.phoneE164.replace(/\D/g, "").length >= 10).length;
+    const withSlots = rows.filter(
+      (r) => Boolean(r.date || defaultDate) && Boolean(r.time || defaultTime)
+    ).length;
+    return { validPhones, withSlots };
+  }, [rows, defaultDate, defaultTime]);
+
   return (
-    <div style={{ position: "relative", minHeight: "100vh", width: "100%", padding: "24px clamp(12px, 2vw, 24px) 48px" }}>
+    <div
+      style={{
+        position: "relative",
+        minHeight: "100vh",
+        width: "100%",
+        padding: "24px clamp(12px, 2vw, 24px) 48px",
+      }}
+    >
       <div
         aria-hidden="true"
         style={{
@@ -250,7 +286,15 @@ export default function HomePage() {
         }}
       />
 
-      <main style={{ position: "relative", zIndex: 1, maxWidth: 1560, margin: "0 auto", fontFamily: "system-ui, sans-serif" }}>
+      <main
+        style={{
+          position: "relative",
+          zIndex: 1,
+          maxWidth: 1820,
+          margin: "0 auto",
+          fontFamily: "system-ui, sans-serif",
+        }}
+      >
         <header
           className="whoswho-glass"
           style={{
@@ -259,7 +303,7 @@ export default function HomePage() {
             justifyContent: "space-between",
             alignItems: "center",
             gap: 12,
-            padding: "14px 18px",
+            padding: "14px 20px",
             borderRadius: 14,
             marginBottom: 18,
           }}
@@ -278,11 +322,24 @@ export default function HomePage() {
               WHOSWHO Outreach Bot
             </h1>
             <p style={{ margin: "3px 0 0", color: "#475569", fontSize: 13 }}>
-              Dashboard metrics + per-candidate Date &amp; Time slots
+              HR Operations Command Center · Excel batching, WhatsApp Web deep-links &amp; BST slot tracking
             </p>
           </div>
 
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <span
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 600,
+                background: "rgba(124,58,237,0.1)",
+                color: "#4c1d95",
+              }}
+            >
+              Phones Ready: {readiness.validPhones}/{rows.length} · Slots Set: {readiness.withSlots}/
+              {rows.length}
+            </span>
             {(["dashboard", "candidates"] as const).map((tab) => (
               <button
                 key={tab}
@@ -313,7 +370,7 @@ export default function HomePage() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
                 gap: 12,
                 marginBottom: 12,
               }}
@@ -328,7 +385,12 @@ export default function HomePage() {
                   type="date"
                   value={defaultDate}
                   onChange={(e) => setDefaultDate(e.target.value)}
-                  style={{ padding: 8, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff" }}
+                  style={{
+                    padding: 8,
+                    borderRadius: 8,
+                    border: "1px solid rgba(124,58,237,0.25)",
+                    background: "#fff",
+                  }}
                 />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
@@ -337,7 +399,12 @@ export default function HomePage() {
                   type="time"
                   value={defaultTime}
                   onChange={(e) => setDefaultTime(e.target.value)}
-                  style={{ padding: 8, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff" }}
+                  style={{
+                    padding: 8,
+                    borderRadius: 8,
+                    border: "1px solid rgba(124,58,237,0.25)",
+                    background: "#fff",
+                  }}
                 />
               </label>
               <div style={{ display: "flex", alignItems: "flex-end" }}>
@@ -370,7 +437,13 @@ export default function HomePage() {
                 rows={3}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                style={{ padding: 10, borderRadius: 8, border: "1px solid rgba(124,58,237,0.25)", background: "#fff", fontSize: 13 }}
+                style={{
+                  padding: 10,
+                  borderRadius: 8,
+                  border: "1px solid rgba(124,58,237,0.25)",
+                  background: "#fff",
+                  fontSize: 13,
+                }}
               />
             </label>
 
@@ -421,8 +494,13 @@ export default function HomePage() {
             </div>
 
             <div style={{ fontSize: 12, color: "#475569", display: "grid", gap: 4 }}>
-              <div>• Expected headers: <strong>Name</strong>, <strong>Position</strong>, <strong>Phone</strong>, <strong>Date</strong>, <strong>Time</strong></div>
-              <div>• Auto-normalizes BD numbers to <strong>+8801XXXXXXXXX</strong></div>
+              <div>
+                • Expected headers: <strong>Name</strong>, <strong>Position</strong>,{" "}
+                <strong>Phone</strong>, <strong>Date</strong>, <strong>Time</strong>
+              </div>
+              <div>
+                • Auto-normalizes BD numbers to <strong>+8801XXXXXXXXX</strong>
+              </div>
               <div>• Row edits override default Date/Time slots</div>
             </div>
           </aside>
@@ -437,70 +515,162 @@ export default function HomePage() {
           />
         )}
 
-        <section className="whoswho-glass" style={{ borderRadius: 14, overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr style={{ background: "rgba(124,58,237,0.09)", textAlign: "left", borderBottom: "1px solid rgba(124,58,237,0.18)" }}>
-                <th style={{ padding: 10 }}>Name</th>
-                <th style={{ padding: 10 }}>Position</th>
-                <th style={{ padding: 10 }}>Phone (E.164)</th>
-                <th style={{ padding: 10 }}>Date</th>
-                <th style={{ padding: 10 }}>Time</th>
-                <th style={{ padding: 10 }}>WhatsApp Web</th>
-                <th style={{ padding: 10 }}>Texts</th>
-                <th style={{ padding: 10 }}>Called?</th>
-                <th style={{ padding: 10 }}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, idx) => (
-                <tr key={row.id} style={{ borderBottom: "1px solid rgba(148,163,184,0.22)" }}>
-                  <td style={{ padding: 10, fontWeight: 600 }}>{row.name || "-"}</td>
-                  <td style={{ padding: 10 }}>{row.position || "-"}</td>
-                  <td style={{ padding: 10 }}>{row.phoneE164 || "-"}</td>
-                  <td style={{ padding: 10 }}>
-                    <input
-                      type="date"
-                      value={row.date}
-                      onChange={(e) => updateRow(idx, { date: e.target.value })}
-                      style={{ padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(124,58,237,0.25)", background: "#fff", fontSize: 12 }}
-                    />
-                  </td>
-                  <td style={{ padding: 10 }}>
-                    <input
-                      type="time"
-                      value={row.time}
-                      onChange={(e) => updateRow(idx, { time: e.target.value })}
-                      style={{ padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(124,58,237,0.25)", background: "#fff", fontSize: 12 }}
-                    />
-                  </td>
-                  <td style={{ padding: 10 }}>
-                    <button
-                      type="button"
-                      onClick={() => openWhatsApp(row, idx)}
-                      style={{ padding: "6px 10px", borderRadius: 6, border: "none", background: "#16a34a", color: "#fff", fontWeight: 600, cursor: "pointer", fontSize: 12 }}
-                    >
-                      Open WhatsApp
-                    </button>
-                  </td>
-                  <td style={{ padding: 10, fontWeight: 600 }}>{row.sentCount}</td>
-                  <td style={{ padding: 10 }}>
-                    <input type="checkbox" checked={row.called} onChange={(e) => updateRow(idx, { called: e.target.checked })} />
-                  </td>
-                  <td style={{ padding: 10 }}>
-                    <span style={badgeStyle(row)}>{row.status}</span>
-                  </td>
-                </tr>
+        <section className="whoswho-glass" style={{ borderRadius: 14, overflow: "hidden" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              padding: "12px 16px",
+              borderBottom: "1px solid rgba(124,58,237,0.16)",
+              background: "rgba(255,255,255,0.5)",
+            }}
+          >
+            <input
+              type="search"
+              placeholder="Search name, role, or +880 phone..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{
+                padding: "7px 12px",
+                borderRadius: 8,
+                border: "1px solid rgba(124,58,237,0.25)",
+                background: "#fff",
+                fontSize: 13,
+                minWidth: 260,
+              }}
+            />
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {(
+                [
+                  ["all", "All"],
+                  ["pending", "Pending"],
+                  ["reached", "Reached"],
+                  ["called", "Called"],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setFilterMode(mode)}
+                  style={{
+                    padding: "6px 11px",
+                    borderRadius: 999,
+                    border: "1px solid rgba(124,58,237,0.25)",
+                    background: filterMode === mode ? "#4c1d95" : "#fff",
+                    color: filterMode === mode ? "#fff" : "#312e81",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {label}
+                </button>
               ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={9} style={{ padding: 20, textAlign: "center", color: "#64748b" }}>
-                    Upload an Excel file to populate your dashboard and per-candidate Date/Time slots.
-                  </td>
+            </div>
+          </div>
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr
+                  style={{
+                    background: "rgba(124,58,237,0.09)",
+                    textAlign: "left",
+                    borderBottom: "1px solid rgba(124,58,237,0.18)",
+                  }}
+                >
+                  <th style={{ padding: 10 }}>Name</th>
+                  <th style={{ padding: 10 }}>Position</th>
+                  <th style={{ padding: 10 }}>Phone (E.164)</th>
+                  <th style={{ padding: 10 }}>Date</th>
+                  <th style={{ padding: 10 }}>Time</th>
+                  <th style={{ padding: 10 }}>WhatsApp Web</th>
+                  <th style={{ padding: 10 }}>Texts</th>
+                  <th style={{ padding: 10 }}>Called?</th>
+                  <th style={{ padding: 10 }}>Status</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filteredRows.map(({ row, idx }) => (
+                  <tr key={row.id} style={{ borderBottom: "1px solid rgba(148,163,184,0.22)" }}>
+                    <td style={{ padding: 10, fontWeight: 600 }}>{row.name || "-"}</td>
+                    <td style={{ padding: 10 }}>{row.position || "-"}</td>
+                    <td style={{ padding: 10 }}>{row.phoneE164 || "-"}</td>
+                    <td style={{ padding: 10 }}>
+                      <input
+                        type="date"
+                        value={row.date}
+                        onChange={(e) => updateRow(idx, { date: e.target.value })}
+                        style={{
+                          padding: "5px 6px",
+                          borderRadius: 6,
+                          border: "1px solid rgba(124,58,237,0.25)",
+                          background: "#fff",
+                          fontSize: 12,
+                        }}
+                      />
+                    </td>
+                    <td style={{ padding: 10 }}>
+                      <input
+                        type="time"
+                        value={row.time}
+                        onChange={(e) => updateRow(idx, { time: e.target.value })}
+                        style={{
+                          padding: "5px 6px",
+                          borderRadius: 6,
+                          border: "1px solid rgba(124,58,237,0.25)",
+                          background: "#fff",
+                          fontSize: 12,
+                        }}
+                      />
+                    </td>
+                    <td style={{ padding: 10 }}>
+                      <button
+                        type="button"
+                        onClick={() => openWhatsApp(row, idx)}
+                        style={{
+                          padding: "6px 10px",
+                          borderRadius: 6,
+                          border: "none",
+                          background: "#16a34a",
+                          color: "#fff",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          fontSize: 12,
+                        }}
+                      >
+                        Open WhatsApp
+                      </button>
+                    </td>
+                    <td style={{ padding: 10, fontWeight: 600 }}>{row.sentCount}</td>
+                    <td style={{ padding: 10 }}>
+                      <input
+                        type="checkbox"
+                        checked={row.called}
+                        onChange={(e) => updateRow(idx, { called: e.target.checked })}
+                      />
+                    </td>
+                    <td style={{ padding: 10 }}>
+                      <span style={badgeStyle(row)}>{row.status}</span>
+                    </td>
+                  </tr>
+                ))}
+                {filteredRows.length === 0 && (
+                  <tr>
+                    <td colSpan={9} style={{ padding: 22, textAlign: "center", color: "#64748b" }}>
+                      {rows.length === 0
+                        ? "Upload an Excel file to populate your dashboard and per-candidate Date/Time slots."
+                        : "No candidates match the current search or filter."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       </main>
     </div>
