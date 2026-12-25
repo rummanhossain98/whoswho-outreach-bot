@@ -1,20 +1,8 @@
-"use client";
+\"use client";
 
 import React, { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-
-type ContactRow = {
-  id: string;
-  name: string;
-  position: string;
-  email: string;
-  phoneRaw: string;
-  phoneE164: string;
-  date: string; // YYYY-MM-DD (editable per candidate)
-  time: string; // HH:MM (editable per candidate)
-  called: boolean;
-  status: string;
-};
+import Dashboard, { DashboardContactRow } from "@/components/Dashboard";
 
 function normalizeBdPhone(raw: unknown): string {
   const digits = String(raw ?? "").replace(/\D/g, "");
@@ -28,7 +16,6 @@ function normalizeBdPhone(raw: unknown): string {
 function toInputDate(raw: unknown): string {
   if (!raw) return "";
   if (typeof raw === "number") {
-    // Excel serial date conversion
     const utcDays = Math.floor(raw - 25569);
     const dt = new Date(utcDays * 86400 * 1000);
     return Number.isNaN(dt.getTime()) ? "" : dt.toISOString().slice(0, 10);
@@ -42,7 +29,6 @@ function toInputDate(raw: unknown): string {
 function toInputTime(raw: unknown): string {
   if (!raw) return "";
   if (typeof raw === "number" && raw >= 0 && raw < 1) {
-    // Excel fractional day time conversion
     const totalMinutes = Math.round(raw * 24 * 60);
     const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, "0");
     const mm = String(totalMinutes % 60).padStart(2, "0");
@@ -87,16 +73,42 @@ function formatPrettyTime(raw: string): string {
   });
 }
 
+function getStatusBadgeStyle(row: DashboardContactRow): React.CSSProperties {
+  if (row.sentCount > 0 || /opened|sent/i.test(row.status)) {
+    return {
+      display: "inline-block",
+      padding: "3px 9px",
+      borderRadius: 999,
+      fontSize: 11,
+      fontWeight: 600,
+      background: "rgba(16, 185, 129, 0.16)",
+      color: "#047857",
+      border: "1px solid rgba(16, 185, 129, 0.3)",
+    };
+  }
+  return {
+    display: "inline-block",
+    padding: "3px 9px",
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: 600,
+    background: "rgba(124, 58, 237, 0.12)",
+    color: "#5b21b6",
+    border: "1px solid rgba(124, 58, 237, 0.24)",
+  };
+}
+
 export default function HomePage() {
-  const [rows, setRows] = useState<ContactRow[]>([]);
+  const [rows, setRows] = useState<DashboardContactRow[]>([]);
   const [defaultDate, setDefaultDate] = useState("");
   const [defaultTime, setDefaultTime] = useState("");
+  const [activeTab, setActiveTab] = useState<"dashboard" | "candidates">("dashboard");
   const [message, setMessage] = useState(
     "Hello {{name}}, thank you for applying for the {{position}} role at WHOSWHO. Your interview is scheduled on {{date}} at {{time}} BST."
   );
   const [uploadNotice, setUploadNotice] = useState("");
 
-  function buildPersonalized(row: ContactRow): string {
+  function buildPersonalized(row: DashboardContactRow): string {
     const prettyDate = formatPrettyDate(row.date || defaultDate) || "[date]";
     const prettyTime = formatPrettyTime(row.time || defaultTime) || "[time]";
     return message
@@ -117,7 +129,7 @@ export default function HomePage() {
       defval: "",
     });
 
-    const parsed: ContactRow[] = rawRows.map((item, idx) => {
+    const parsed: DashboardContactRow[] = rawRows.map((item, idx) => {
       const name = String(
         item.Name ?? item.name ?? item["Candidate Name"] ?? ""
       ).trim();
@@ -129,7 +141,6 @@ export default function HomePage() {
         item.Phone ?? item.phone ?? item["Phone (E.164)"] ?? item.Mobile ?? ""
       ).trim();
 
-      // Auto-populate Date & Time columns from Excel if present, otherwise use defaults
       const excelDate = toInputDate(
         item.Date ?? item.date ?? item["Interview Date"] ?? ""
       );
@@ -148,6 +159,7 @@ export default function HomePage() {
         time: excelTime || defaultTime,
         called: false,
         status: "Ready",
+        sentCount: 0,
       };
     });
 
@@ -159,7 +171,9 @@ export default function HomePage() {
 
   function updateRow(
     index: number,
-    patch: Partial<Pick<ContactRow, "date" | "time" | "called" | "status">>
+    patch: Partial<
+      Pick<DashboardContactRow, "date" | "time" | "called" | "status" | "sentCount">
+    >
   ) {
     setRows((prev) =>
       prev.map((row, i) => (i === index ? { ...row, ...patch } : row))
@@ -176,12 +190,47 @@ export default function HomePage() {
     );
   }
 
-  function openWhatsApp(row: ContactRow, index: number) {
+  function openWhatsApp(row: DashboardContactRow, index: number) {
     const digits = row.phoneE164.replace(/\D/g, "");
     if (!digits) return;
     const text = encodeURIComponent(buildPersonalized(row));
-    window.open(`https://wa.me/${digits}?text=${text}`, "_blank", "noopener,noreferrer");
-    updateRow(index, { status: "WA: opened (Web)" });
+    window.open(
+      `https://wa.me/${digits}?text=${text}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+    updateRow(index, {
+      status: "WA: opened (Web)",
+      sentCount: (row.sentCount || 0) + 1,
+    });
+  }
+
+  function handleSendAllWhatsApp() {
+    rows.forEach((row) => {
+      const digits = row.phoneE164.replace(/\D/g, "");
+      if (!digits) return;
+      const text = encodeURIComponent(buildPersonalized(row));
+      window.open(
+        `https://wa.me/${digits}?text=${text}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+    });
+    setRows((prev) =>
+      prev.map((row) =>
+        row.phoneE164.replace(/\D/g, "")
+          ? {
+              ...row,
+              status: "WA: opened (Web)",
+              sentCount: (row.sentCount || 0) + 1,
+            }
+          : row
+      )
+    );
+  }
+
+  function handleMarkAllCalled(checked: boolean) {
+    setRows((prev) => prev.map((row) => ({ ...row, called: checked })));
   }
 
   function exportResultsExcel() {
@@ -192,6 +241,7 @@ export default function HomePage() {
       "Phone (E.164)": row.phoneE164,
       Date: row.date,
       Time: row.time,
+      Texts_Sent: row.sentCount,
       Called: row.called ? "Yes" : "No",
       Status: row.status,
       Personalized_SMS: buildPersonalized(row),
@@ -204,7 +254,7 @@ export default function HomePage() {
   }
 
   const previewText = useMemo(() => {
-    const sample = rows[0] ?? {
+    const sample: DashboardContactRow = rows[0] ?? {
       id: "sample",
       name: "Candidate Name",
       position: "Role",
@@ -215,51 +265,141 @@ export default function HomePage() {
       time: defaultTime,
       called: false,
       status: "Ready",
+      sentCount: 0,
     };
     return buildPersonalized(sample);
   }, [rows, defaultDate, defaultTime, message]);
 
   return (
-    <main style={{ maxWidth: 1200, margin: "24px auto", padding: "0 16px", fontFamily: "system-ui, sans-serif" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+    <main
+      style={{
+        maxWidth: 1240,
+        margin: "24px auto",
+        padding: "0 16px",
+        fontFamily: "system-ui, sans-serif",
+      }}
+    >
+      <header
+        className="whoswho-glass"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 12,
+          padding: "14px 18px",
+          borderRadius: 14,
+          marginBottom: 18,
+        }}
+      >
         <div>
-          <h1 style={{ margin: 0, fontSize: 22 }}>WHOSWHO Outreach Bot</h1>
-          <p style={{ margin: "4px 0 0", color: "#4b5563", fontSize: 13 }}>
-            Per-candidate Date &amp; Time slots synced with {"{{date}}"} and {"{{time}}"}
+          <h1
+            style={{
+              margin: 0,
+              fontSize: 24,
+              fontWeight: 800,
+              background: "linear-gradient(90deg, #5b21b6, #ea580c)",
+              WebkitBackgroundClip: "text",
+              WebkitTextFillColor: "transparent",
+            }}
+          >
+            WHOSWHO Outreach Bot
+          </h1>
+          <p style={{ margin: "3px 0 0", color: "#475569", fontSize: 13 }}>
+            Dashboard metrics + per-candidate Date &amp; Time slots
           </p>
         </div>
-        <button
-          type="button"
-          onClick={exportResultsExcel}
-          disabled={rows.length === 0}
-          style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", cursor: "pointer" }}
-        >
-          Download Results Excel
-        </button>
-      </div>
 
-      <section style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 16, marginBottom: 20, background: "#fff" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab("dashboard")}
+            style={{
+              padding: "8px 14px",
+              borderRadius: 8,
+              border: "1px solid rgba(124,58,237,0.25)",
+              background:
+                activeTab === "dashboard"
+                  ? "linear-gradient(135deg, #7c3aed 0%, #f97316 100%)"
+                  : "rgba(255,255,255,0.85)",
+              color: activeTab === "dashboard" ? "#fff" : "#1e1b4b",
+              fontWeight: 600,
+              cursor: "pointer",
+              fontSize: 13,
+            }}
+          >
+            Dashboard ({rows.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("candidates")}
+            style={{
+              padding: "8px 14px",
+              borderRadius: 8,
+              border: "1px solid rgba(124,58,237,0.25)",
+              background:
+                activeTab === "candidates"
+                  ? "linear-gradient(135deg, #7c3aed 0%, #f97316 100%)"
+                  : "rgba(255,255,255,0.85)",
+              color: activeTab === "candidates" ? "#fff" : "#1e1b4b",
+              fontWeight: 600,
+              cursor: "pointer",
+              fontSize: 13,
+            }}
+          >
+            Candidates ({rows.length})
+          </button>
+        </div>
+      </header>
+
+      <section
+        className="whoswho-glass"
+        style={{
+          borderRadius: 14,
+          padding: 18,
+          marginBottom: 20,
+        }}
+      >
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: 12,
+            marginBottom: 12,
+          }}
+        >
           <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-            <span>Upload Candidate Excel (.xlsx / .csv)</span>
+            <span style={{ fontWeight: 600, color: "#1e1b4b" }}>
+              Upload Candidate Excel (.xlsx / .csv)
+            </span>
             <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-            <span>Default Date</span>
+            <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Default Date</span>
             <input
               type="date"
               value={defaultDate}
               onChange={(e) => setDefaultDate(e.target.value)}
-              style={{ padding: 8, borderRadius: 8, border: "1px solid #d1d5db" }}
+              style={{
+                padding: 8,
+                borderRadius: 8,
+                border: "1px solid rgba(124,58,237,0.25)",
+                background: "#fff",
+              }}
             />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-            <span>Default Time (BST)</span>
+            <span style={{ fontWeight: 600, color: "#1e1b4b" }}>Default Time (BST)</span>
             <input
               type="time"
               value={defaultTime}
               onChange={(e) => setDefaultTime(e.target.value)}
-              style={{ padding: 8, borderRadius: 8, border: "1px solid #d1d5db" }}
+              style={{
+                padding: 8,
+                borderRadius: 8,
+                border: "1px solid rgba(124,58,237,0.25)",
+                background: "#fff",
+              }}
             />
           </label>
           <div style={{ display: "flex", alignItems: "flex-end" }}>
@@ -267,7 +407,17 @@ export default function HomePage() {
               type="button"
               onClick={applyDefaultsToAllRows}
               disabled={rows.length === 0}
-              style={{ padding: "9px 12px", borderRadius: 8, border: "none", background: "#111827", color: "#fff", cursor: "pointer", width: "100%" }}
+              style={{
+                padding: "9px 12px",
+                borderRadius: 8,
+                border: "none",
+                background: "linear-gradient(135deg, #5b21b6 0%, #ea580c 100%)",
+                color: "#fff",
+                fontWeight: 600,
+                cursor: rows.length === 0 ? "not-allowed" : "pointer",
+                width: "100%",
+                opacity: rows.length === 0 ? 0.55 : 1,
+              }}
             >
               Apply Date/Time to All Rows
             </button>
@@ -275,41 +425,85 @@ export default function HomePage() {
         </div>
 
         <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-          <span>Message Template (supports {"{{name}}"}, {"{{position}}"}, {"{{date}}"}, {"{{time}}"})</span>
+          <span style={{ fontWeight: 600, color: "#1e1b4b" }}>
+            Message Template (supports {"{{name}}"}, {"{{position}}"}, {"{{date}}"}, {"{{time}}"})
+          </span>
           <textarea
             rows={3}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            style={{ padding: 10, borderRadius: 8, border: "1px solid #d1d5db", fontSize: 13 }}
+            style={{
+              padding: 10,
+              borderRadius: 8,
+              border: "1px solid rgba(124,58,237,0.25)",
+              background: "#fff",
+              fontSize: 13,
+            }}
           />
         </label>
 
-        <div style={{ marginTop: 10, fontSize: 12, color: "#374151" }}>
+        <div
+          style={{
+            marginTop: 12,
+            padding: "8px 12px",
+            borderRadius: 8,
+            background: "rgba(124,58,237,0.07)",
+            fontSize: 12,
+            color: "#1e1b4b",
+          }}
+        >
           <strong>Live Preview:</strong> {previewText}
         </div>
         {uploadNotice && (
-          <div style={{ marginTop: 8, fontSize: 12, color: "#047857" }}>{uploadNotice}</div>
+          <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: "#047857" }}>
+            {uploadNotice}
+          </div>
         )}
       </section>
 
-      <section style={{ border: "1px solid #e5e7eb", borderRadius: 12, overflowX: "auto", background: "#fff" }}>
+      {activeTab === "dashboard" && (
+        <Dashboard
+          rows={rows}
+          onExportExcel={exportResultsExcel}
+          onSendAllWhatsApp={handleSendAllWhatsApp}
+          onMarkAllCalled={handleMarkAllCalled}
+        />
+      )}
+
+      <section
+        className="whoswho-glass"
+        style={{
+          borderRadius: 14,
+          overflowX: "auto",
+        }}
+      >
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
-            <tr style={{ background: "#f9fafb", textAlign: "left", borderBottom: "1px solid #e5e7eb" }}>
+            <tr
+              style={{
+                background: "rgba(124,58,237,0.08)",
+                textAlign: "left",
+                borderBottom: "1px solid rgba(124,58,237,0.16)",
+              }}
+            >
               <th style={{ padding: 10 }}>Name</th>
               <th style={{ padding: 10 }}>Position</th>
               <th style={{ padding: 10 }}>Phone (E.164)</th>
               <th style={{ padding: 10 }}>Date</th>
               <th style={{ padding: 10 }}>Time</th>
               <th style={{ padding: 10 }}>WhatsApp Web</th>
+              <th style={{ padding: 10 }}>Texts</th>
               <th style={{ padding: 10 }}>Called?</th>
               <th style={{ padding: 10 }}>Status</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row, idx) => (
-              <tr key={row.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
-                <td style={{ padding: 10, fontWeight: 500 }}>{row.name || "-"}</td>
+              <tr
+                key={row.id}
+                style={{ borderBottom: "1px solid rgba(148,163,184,0.2)" }}
+              >
+                <td style={{ padding: 10, fontWeight: 600 }}>{row.name || "-"}</td>
                 <td style={{ padding: 10 }}>{row.position || "-"}</td>
                 <td style={{ padding: 10 }}>{row.phoneE164 || "-"}</td>
                 <td style={{ padding: 10 }}>
@@ -317,7 +511,13 @@ export default function HomePage() {
                     type="date"
                     value={row.date}
                     onChange={(e) => updateRow(idx, { date: e.target.value })}
-                    style={{ padding: "5px 6px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: 12 }}
+                    style={{
+                      padding: "5px 6px",
+                      borderRadius: 6,
+                      border: "1px solid rgba(124,58,237,0.25)",
+                      background: "#fff",
+                      fontSize: 12,
+                    }}
                   />
                 </td>
                 <td style={{ padding: 10 }}>
@@ -325,18 +525,34 @@ export default function HomePage() {
                     type="time"
                     value={row.time}
                     onChange={(e) => updateRow(idx, { time: e.target.value })}
-                    style={{ padding: "5px 6px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: 12 }}
+                    style={{
+                      padding: "5px 6px",
+                      borderRadius: 6,
+                      border: "1px solid rgba(124,58,237,0.25)",
+                      background: "#fff",
+                      fontSize: 12,
+                    }}
                   />
                 </td>
                 <td style={{ padding: 10 }}>
                   <button
                     type="button"
                     onClick={() => openWhatsApp(row, idx)}
-                    style={{ padding: "6px 10px", borderRadius: 6, border: "none", background: "#16a34a", color: "#fff", cursor: "pointer", fontSize: 12 }}
+                    style={{
+                      padding: "6px 10px",
+                      borderRadius: 6,
+                      border: "none",
+                      background: "#16a34a",
+                      color: "#fff",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      fontSize: 12,
+                    }}
                   >
                     Open WhatsApp
                   </button>
                 </td>
+                <td style={{ padding: 10, fontWeight: 600 }}>{row.sentCount}</td>
                 <td style={{ padding: 10 }}>
                   <input
                     type="checkbox"
@@ -344,13 +560,18 @@ export default function HomePage() {
                     onChange={(e) => updateRow(idx, { called: e.target.checked })}
                   />
                 </td>
-                <td style={{ padding: 10, fontSize: 12 }}>{row.status}</td>
+                <td style={{ padding: 10 }}>
+                  <span style={getStatusBadgeStyle(row)}>{row.status}</span>
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ padding: 20, textAlign: "center", color: "#6b7280" }}>
-                  Upload an Excel file to automatically add Date and Time slots for each candidate.
+                <td
+                  colSpan={9}
+                  style={{ padding: 20, textAlign: "center", color: "#64748b" }}
+                >
+                  Upload an Excel file to populate your dashboard and per-candidate Date/Time slots.
                 </td>
               </tr>
             )}
