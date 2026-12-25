@@ -237,16 +237,18 @@ export default function HomePage() {
   }, [rows, defaultDate, defaultTime, message]);
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        width: "100%",
-        padding: "24px 16px 48px",
-        backgroundColor: "#1e1b4b",
-        backgroundImage: AURORA_BG,
-        backgroundAttachment: "fixed",
-      }}
-    >
+    <div style={{ position: "relative", minHeight: "100vh", width: "100%", padding: "24px 16px 48px" }}>
+      <div
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: -1,
+          backgroundColor: "#1e1b4b",
+          backgroundImage: AURORA_BG,
+        }}
+      />
+
       <main style={{ maxWidth: 1240, margin: "0 auto", fontFamily: "system-ui, sans-serif" }}>
         <header
           className="whoswho-glass"
